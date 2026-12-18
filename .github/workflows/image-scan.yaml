@@ -1,0 +1,40 @@
+# Fails only on HIGH and CRITICAL findings that have a fix, because each one has a next step:
+# a dependency or base image bump and a release. Unfixed findings and lower severities would
+# fail it on days with nothing to do.
+name: Scan the release image
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+  # workflow_dispatch and schedule run only from the default branch, so a pull request that
+  # changes this file runs it.
+  pull_request:
+    paths: [.github/workflows/image-scan.yaml]
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Find the latest release's image
+        id: release
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag=$(curl -sSf -H "Authorization: Bearer $TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest" | jq -r .tag_name)
+          echo "image=$IMAGE:${tag#v}" >> "$GITHUB_OUTPUT"
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          version: v0.76.1
+          image-ref: ${{ steps.release.outputs.image }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
